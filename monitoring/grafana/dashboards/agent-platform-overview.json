@@ -193,46 +193,6 @@
       }
     },
     {
-      "id": 9,
-      "type": "timeseries",
-      "title": "知识检索（按模式）",
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "sum by (mode) (rate(knowledge_search_requests_total[5m]))",
-          "legendFormat": "{{mode}}"
-        }
-      ],
-      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
-      "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
-      }
-    },
-    {
-      "id": 10,
-      "type": "timeseries",
-      "title": "Embedding 调用（成功 / 失败）",
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 24 },
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "sum by (result) (rate(knowledge_embedding_calls_total[10m]))",
-          "legendFormat": "{{result}}"
-        }
-      ],
-      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] },
-      "options": {
-        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
-        "tooltip": { "mode": "multi", "sort": "desc" }
-      }
-    },
-    {
       "id": 11,
       "type": "timeseries",
       "title": "JVM 堆内存使用（max 取 Old Gen 池上限，G1 下其它池为 -1）",

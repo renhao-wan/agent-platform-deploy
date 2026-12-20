@@ -49,7 +49,7 @@ jobs:
           ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           SSH_OPTS="-i $HOME/.ssh/id_ed25519 -p $SSH_PORT"
 
-          # 服务器只保留运行文件；.env、TLS 证书、ACME webroot 与历史 knowledge 目录由服务器维护，不覆盖/不删除
+          # 服务器只保留运行文件；.env、TLS 证书与 ACME webroot 由服务器维护，不覆盖/不删除
           ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" \
             "mkdir -p /opt/idtp/agent-platform/deploy/acme-webroot /opt/idtp/agent-platform/deploy/certs"
           rsync -az --delete -e "ssh $SSH_OPTS" \
@@ -58,7 +58,6 @@ jobs:
             --exclude '.env' \
             --exclude 'deploy/certs' \
             --exclude 'deploy/acme-webroot' \
-            --exclude 'knowledge/' \
             ./ "$SSH_USER@$SSH_HOST:/opt/idtp/agent-platform/"
 
           ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "

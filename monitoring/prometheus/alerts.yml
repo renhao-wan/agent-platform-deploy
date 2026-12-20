@@ -86,23 +86,3 @@ groups:
         annotations:
           summary: "契约对账连续失败（{{ $labels.source }}）"
           description: "来源 {{ $labels.source }} 近 15 分钟对账失败 {{ $value }} 次；失败时保留 last-known-good 工具，请检查业务系统是否可达与契约地址是否正确。"
-
-  - name: platform-knowledge
-    rules:
-      - alert: KnowledgeSearchErrors
-        expr: increase(knowledge_search_requests_total{mode="error"}[10m]) > 0
-        for: 1m
-        labels:
-          severity: warning
-        annotations:
-          summary: "知识库检索出错"
-          description: "近 10 分钟有 {{ $value }} 次知识检索以 error 收尾（向量库或 embedding 异常）。"
-
-      - alert: KnowledgeEmbeddingFailures
-        expr: increase(knowledge_embedding_calls_total{result="failure"}[10m]) > 0
-        for: 1m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Embedding 调用失败"
-          description: "近 10 分钟 embedding 调用失败 {{ $value }} 次，知识索引与检索均可能受影响；检查 EMBEDDING_API_KEY 与供应商配额。"

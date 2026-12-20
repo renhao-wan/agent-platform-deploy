@@ -1,12 +1,12 @@
 # agent-platform-deploy
 
-AI 助手平台的**部署编排仓库**：集中管理 compose、入口网关（nginx）、监控、数据库初始化脚本、证书/ACME 目录约定与服务器发布流程。
+AI 助手平台的**部署编排仓库**：集中管理 compose、入口网关（nginx）、监控、证书/ACME 目录约定与服务器发布流程。
 
 应用源码不在本仓库：
 
 | 仓库 | 职责 | 产物 |
 |---|---|---|
-| `agent-platform` | 后端源码、测试、后端 `Dockerfile` | `agent-platform` 镜像（含 `knowledge/` 语料） |
+| `agent-platform` | 后端源码、测试、后端 `Dockerfile` | `agent-platform` 镜像（后端应用） |
 | `agent-platform-admin-ui` | 管理后台源码、静态托管 nginx 配置 | `agent-platform-admin-ui` 镜像（纯静态页面服务） |
 | `agent-platform-deploy`（本仓库） | compose、gateway 网关配置、监控、证书目录、发布 workflow | 服务器运行文件（无应用镜像） |
 | `business-systems` | 业务系统合集，演示环境独立编排与发布 | `meeting-booking` 镜像 + 两个 stub 目录 |
@@ -20,11 +20,11 @@ GitHub Actions
   ├─ agent-platform-admin-ui：推 v* tag → npm ci + build → 推送 admin_ui 镜像 :<tag> 到 GHCR
   ├─ agent-platform：推 v* tag → mvn test → 推送 platform 镜像 :<tag> 到 GHCR
   ├─ agent-platform-deploy（本仓库）：手动 Run workflow（输入 platform_tag / admin_ui_tag，均为版本 tag）
-  │    → rsync compose/gateway/monitoring/postgres-init 到服务器 → 拉取两个镜像 → restart gateway → 探活
+  │    → rsync compose/gateway/monitoring 到服务器 → 拉取两个镜像 → restart gateway → 探活
   └─ business-systems：独立发布自己的 compose 与 booking 镜像
 
 服务器只保留运行文件，不 clone 任何仓库：
-  /opt/idtp/agent-platform/   docker-compose.yml  gateway/nginx/  monitoring/  docker/postgres-init/
+  /opt/idtp/agent-platform/   docker-compose.yml  gateway/nginx/  monitoring/
                               deploy/certs/  deploy/acme-webroot/  .env
   /opt/idtp/business-systems/ docker-compose.yml  expense/  repair/
 ```
@@ -52,7 +52,7 @@ mkdir -p /opt/idtp/business-systems
 
 `/opt/idtp/agent-platform/.env`（`chmod 600`）：
 
-模型配置（对话模型与知识库 embedding 的地址、模型名、API Key）保存在平台数据库，
+模型配置（对话模型的接口地址、模型名、API Key）保存在平台数据库，
 启动后在管理后台「模型配置」页面维护，保存即生效，**不需要写入 `.env`**。
 
 ```dotenv
@@ -167,7 +167,7 @@ ssh-keygen -t ed25519 -C "github-actions-idtp" -f ~/.ssh/idtp_deploy -N ""
 1. `business-systems` 推 `main`：测试 → 构建 booking 镜像 → 同步 stub 目录与 compose → 拉镜像启动（接真实后台的生产环境不做这一步）。
 2. 管理后台发版：在 `agent-platform-admin-ui` 提交并推 `v*` tag（如 `v0.5.0`）→ Actions 跑 `npm ci && npm run build` → 推送 `agent-platform-admin-ui:v0.5.0`；记下版本 tag。
 3. 平台发版：在 `agent-platform` 提交并推 `v*` tag（如 `v0.5.0`）→ Actions 跑 `mvn test` → 推送 `agent-platform:v0.5.0`；记下版本 tag。
-4. 在本部署仓库 Actions → Run workflow：填写 `platform_tag` 与 `admin_ui_tag`（必填，填第 2、3 步的版本 tag；某一侧本次没改就沿用上一版 tag）→ rsync compose/gateway/monitoring/postgres-init 到服务器（`.env`、证书、ACME webroot 留在服务器，不覆盖也不删除）→ 拉取两个镜像 → `up -d` → `restart gateway` → 探活（平台 `/ping` 与 gateway `/healthz`）。
+4. 在本部署仓库 Actions → Run workflow：填写 `platform_tag` 与 `admin_ui_tag`（必填，填第 2、3 步的版本 tag；某一侧本次没改就沿用上一版 tag）→ rsync compose/gateway/monitoring 到服务器（`.env`、证书、ACME webroot 留在服务器，不覆盖也不删除）→ 拉取两个镜像 → `up -d` → `restart gateway` → 探活（平台 `/ping` 与 gateway `/healthz`）。
 
 > 应用仓库只在推 `v*` tag（`git tag -a v0.5.0 -m "release v0.5.0" && git push origin v0.5.0`）时构建镜像，普通 `main` 提交不产生镜像，也不维护 `latest`；每个版本只保留一个 `:<版本号>` 镜像。需要重建某个版本时在 Actions 重跑对应 tag 的 workflow。
 
@@ -190,8 +190,7 @@ docker compose restart gateway
 ```
 
 - 备份（演示环境可加 cron）：
-  `docker exec agent-platform-pgvector pg_dump -U postgres agent_platform | gzip > backup-agent-platform.sql.gz`
-  `docker exec agent-platform-pgvector pg_dump -U postgres knowledge | gzip > backup-knowledge.sql.gz`
+  `docker exec agent-platform-postgres pg_dump -U postgres agent_platform | gzip > backup-agent-platform.sql.gz`
 
 ## 7. 首次部署后改密码
 
@@ -208,7 +207,7 @@ PY
 ```
 
 ```bash
-docker exec -i agent-platform-pgvector psql -U postgres -d agent_platform \
+docker exec -i agent-platform-postgres psql -U postgres -d agent_platform \
   -c "UPDATE app_user SET password_hash='<上面的输出>' WHERE username='admin';"
 ```
 
@@ -218,7 +217,6 @@ docker exec -i agent-platform-pgvector psql -U postgres -d agent_platform \
 - Basic Auth 只隐藏管理后台页面，不替代平台自身的 RBAC；公开演示前仍要改种子密码，并在 LLM 供应商侧设置额度上限。
 - 没有域名/证书时流量走明文 HTTP，只适合临时验证；有域名后尽快按上文切 HTTPS。
 - 平台 8000、Actuator 8081 与全部监控端口只绑服务器回环；公网只暴露 gateway 的 80/443；admin-ui 只在 compose 内网提供 80。
-- 知识文档 `knowledge/` 打进 `agent-platform` 镜像（不再挂宿主机目录），改制度文档需重建并发布平台镜像。
 - 两个应用仓库各自独立构建镜像；平台先于业务系统启动时，契约对账会在下一轮自动补齐。
 
 ## 9. 设计取舍
@@ -229,7 +227,7 @@ docker exec -i agent-platform-pgvector psql -U postgres -d agent_platform \
 | 入口网关放部署仓库 | nginx 的 TLS、Basic Auth、静态/API 路由与 SSE 策略属于基础设施入口，不归前端也不归后端；前端镜像只负责静态托管，gateway 由本仓库配置并挂载进官方 nginx 镜像 |
 | Runner 构建镜像 → GHCR，服务器只 `pull` | 生产机不装 JDK/Maven/Node；应用仓库同一 commit 产出同一镜像；服务器只同步运行时配置并拉镜像；构建失败不占线上资源 |
 | 手动触发部署 | 演示环境不需要每次 push 都上线；应用仓库只在推 `v*` tag 时构建版本镜像（不维护 latest），真正上线由本仓库手动发布并填写两个版本 tag |
-| 服务器不 clone，改用 rsync | compose / gateway / monitoring / postgres-init 是运行时文件；`.env`、TLS 证书与 ACME webroot 留在服务器由人工维护，不参与 rsync、`--delete` 也不会删除它们 |
+| 服务器不 clone，改用 rsync | compose / gateway / monitoring 是运行时文件；`.env`、TLS 证书与 ACME webroot 留在服务器由人工维护，不参与 rsync、`--delete` 也不会删除它们 |
 | 业务系统暂保留各自编排 | `business-systems` 是独立栈、独立发布；如后续服务继续增多，可把它的 compose 也收进本仓库按同样方式发布 |
 
 代价：依赖 GHCR（大陆拉取可能慢，可换 ACR）；三个镜像包要设为 public；本部署仓库需配 SSH Secret；本地完整启动需先准备两个应用镜像。
@@ -254,7 +252,7 @@ docker compose --profile monitoring up -d
 
 ## 11. 可观测性（可选，monitoring profile）
 
-监控组件默认不启动，发布 workflow 只启默认服务（pgvector + agent-platform + admin-ui + gateway）；`monitoring/` 配置随 workflow 同步，需要监控时在服务器手动启用一次。之后日常发布不会把监控容器当孤儿删除，也不会把你手动停掉的 Grafana 重新拉起：
+监控组件默认不启动，发布 workflow 只启默认服务（postgres + agent-platform + admin-ui + gateway）；`monitoring/` 配置随 workflow 同步，需要监控时在服务器手动启用一次。之后日常发布不会把监控容器当孤儿删除，也不会把你手动停掉的 Grafana 重新拉起：
 
 ```bash
 cd /opt/idtp/agent-platform
