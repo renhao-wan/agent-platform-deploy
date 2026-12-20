@@ -57,6 +57,8 @@ mkdir -p /opt/idtp/business-systems
 
 ```dotenv
 JWT_SECRET=...                      # openssl rand -base64 48
+CREDENTIAL_ENCRYPTION_KEY=...       # 必填：openssl rand -base64 32；加密业务系统连接凭证与模型 API Key
+# CREDENTIAL_ENCRYPTION_KEY_PREVIOUS= # 可选：密钥轮换期间填上一把，旧密文重加密完成后移除
 # 没有域名就留空：gateway 在 80 提供 HTTP；填域名并把证书放进 deploy/certs 后自动启用 HTTPS
 DEMO_DOMAIN=
 # Basic Auth 可选：两个都非空才启用，只拦管理后台页面（API 仍走 Bearer JWT）
@@ -76,6 +78,9 @@ DEMO_DOMAIN=
 # 权限：im:message、im:message:send_as_bot、cardkit:card:write；事件与回调订阅选长连接
 # FEISHU_APP_ID=cli_xxx
 # FEISHU_APP_SECRET=...
+# 每用户令牌绑定链接的根地址（用户浏览器可访问的平台入口；生产填域名，如 https://ai.example.com）
+# PLATFORM_PUBLIC_BASE_URL=
+# USER_TOKEN_BIND_CODE_TTL_SECONDS=600
 # 可观测性：飞书自定义机器人 webhook 与 Grafana 管理员密码（webhook 仅在启用 monitoring 时用到）
 # FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
 # FEISHU_WEBHOOK_SECRET=
@@ -91,7 +96,7 @@ openssl passwd -apr1 '换成强密码'
 # python3 -c "import bcrypt; print(bcrypt.hashpw(b'换成强密码', bcrypt.gensalt()).decode())"
 ```
 
-> Basic Auth 只拦管理后台页面（gateway 的 `location /` 反代到 admin-ui）。`/api/`、`/admin/` 不启用 Basic Auth——前端 fetch 会带 `Authorization: Bearer <JWT>`，若 nginx 同时要求 Basic 会与 Bearer 冲突；API 安全由平台 JWT + RBAC（以及前面的 Basic Auth 隐藏入口页面）保证。不需要 Basic Auth 时把两项留空即可。
+> Basic Auth 只拦管理后台页面（gateway 的 `location /` 反代到 admin-ui）。`/api/`、`/admin/` 不启用 Basic Auth——前端 fetch 会带 `Authorization: Bearer <JWT>`，若 nginx 同时要求 Basic 会与 Bearer 冲突；API 安全由平台 JWT + RBAC（以及前面的 Basic Auth 隐藏入口页面）保证。每用户令牌绑定落地页 `/bind-token`（凭一次性绑定码保护）与静态资源 `/assets/` 也不经 Basic Auth，否则终端用户无法从飞书链接打开绑定页。不需要 Basic Auth 时把两项留空即可。
 
 ### TLS（certbot 或 acme.sh，二选一）
 
@@ -240,7 +245,7 @@ cd ../agent-platform && docker build -t agent-platform:local .
 cd ../agent-platform-admin-ui && docker build -t agent-platform-admin-ui:local .
 
 # 2. 在本仓库配置 .env 并启动
-cd ../agent-platform-deploy && cp .env.example .env   # 填 JWT_SECRET、GRAFANA_ADMIN_PASSWORD 等；模型配置在管理后台「模型配置」填写
+cd ../agent-platform-deploy && cp .env.example .env   # 填 JWT_SECRET、CREDENTIAL_ENCRYPTION_KEY、GRAFANA_ADMIN_PASSWORD 等；模型配置在管理后台「模型配置」填写
 docker compose up -d
 # 前端本地开发可在 agent-platform-admin-ui 中 npm run dev（代理 /api、/admin 到 localhost:8000）
 

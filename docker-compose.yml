@@ -53,6 +53,10 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       # 必填：缺失时 compose 直接报错，而不是让应用带着可伪造的默认密钥跑起来
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (openssl rand -base64 48)}
+      # 必填：凭证加密密钥（32 字节 Base64），用于业务系统连接凭证与模型 API Key
+      CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?CREDENTIAL_ENCRYPTION_KEY must be set in .env (openssl rand -base64 32)}
+      # 可选：密钥轮换期间的上一把密钥，旧记录重加密完成后移除
+      CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: ${CREDENTIAL_ENCRYPTION_KEY_PREVIOUS:-}
       # 工具路由（可选）：空值时节点不装配
       WATTAI_API_KEY: ${WATTAI_API_KEY:-}
       # 业务系统跑在隔壁 business-systems 栈里，与本栈不在一个 docker 网络，故经宿主机发布端口访问
@@ -64,6 +68,9 @@ services:
       FEISHU_BOT_ENABLED: ${FEISHU_BOT_ENABLED:-true}
       FEISHU_LONG_CONNECTION_ENABLED: ${FEISHU_LONG_CONNECTION_ENABLED:-true}
       FEISHU_OPEN_API_BASE_URL: ${FEISHU_OPEN_API_BASE_URL:-https://open.feishu.cn}
+      # 每用户令牌绑定链接的公开入口根地址（用户浏览器访问平台用；生产填域名，如 https://ai.example.com）
+      PLATFORM_PUBLIC_BASE_URL: ${PLATFORM_PUBLIC_BASE_URL:-http://localhost}
+      USER_TOKEN_BIND_CODE_TTL_SECONDS: ${USER_TOKEN_BIND_CODE_TTL_SECONDS:-600}
     depends_on:
       postgres:
         condition: service_healthy
