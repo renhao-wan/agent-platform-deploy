@@ -52,12 +52,11 @@ mkdir -p /opt/idtp/business-systems
 
 `/opt/idtp/agent-platform/.env`（`chmod 600`）：
 
+模型配置（对话模型与知识库 embedding 的地址、模型名、API Key）保存在平台数据库，
+启动后在管理后台「模型配置」页面维护，保存即生效，**不需要写入 `.env`**。
+
 ```dotenv
-LLM_API_KEY=...
-LLM_MODEL=deepseek-flash
-LLM_BASE_URL=https://api.deepseek.com
 JWT_SECRET=...                      # openssl rand -base64 48
-EMBEDDING_API_KEY=...               # 留空则不启用知识库
 # 没有域名就留空：gateway 在 80 提供 HTTP；填域名并把证书放进 deploy/certs 后自动启用 HTTPS
 DEMO_DOMAIN=
 # Basic Auth 可选：两个都非空才启用，只拦管理后台页面（API 仍走 Bearer JWT）
@@ -243,7 +242,7 @@ cd ../agent-platform && docker build -t agent-platform:local .
 cd ../agent-platform-admin-ui && docker build -t agent-platform-admin-ui:local .
 
 # 2. 在本仓库配置 .env 并启动
-cd ../agent-platform-deploy && cp .env.example .env   # 填 LLM_API_KEY、JWT_SECRET、GRAFANA_ADMIN_PASSWORD 等
+cd ../agent-platform-deploy && cp .env.example .env   # 填 JWT_SECRET、GRAFANA_ADMIN_PASSWORD 等；模型配置在管理后台「模型配置」填写
 docker compose up -d
 # 前端本地开发可在 agent-platform-admin-ui 中 npm run dev（代理 /api、/admin 到 localhost:8000）
 
