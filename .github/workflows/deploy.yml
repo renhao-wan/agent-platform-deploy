@@ -22,6 +22,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate image tags
+        env:
+          PLATFORM_TAG: ${{ inputs.platform_tag }}
+          ADMIN_UI_TAG: ${{ inputs.admin_ui_tag }}
+        run: |
+          for tag in "$PLATFORM_TAG" "$ADMIN_UI_TAG"; do
+            if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+(\.[0-9]+){1,2}(-[0-9A-Za-z.-]+)?$'; then
+              echo "::error::非法镜像 tag：$tag（应形如 v0.5.0）"
+              exit 1
+            fi
+          done
+
       - name: Sync config and deploy
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
