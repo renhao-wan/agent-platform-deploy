@@ -1,19 +1,16 @@
 name: deploy
 
 # 部署编排仓库手动触发（Actions → Run workflow）。
-# 应用仓库只负责测试、构建并推送镜像；这里按版本 tag 拉取镜像、同步运行时配置并重启服务器栈。
-# 推荐两个 tag 都填写对应应用仓库的 commit sha；留空则使用 latest。
+# 应用仓库在推 v* 发布 tag 时构建并推送对应版本镜像；这里按版本 tag 拉取镜像、同步运行时配置并重启服务器栈。
 on:
   workflow_dispatch:
     inputs:
       platform_tag:
-        description: "agent-platform 镜像 tag（后端仓库 commit sha；留空用 latest）"
-        required: false
-        default: "latest"
+        description: "agent-platform 镜像版本 tag（例如 v0.5.0，来自后端仓库的 git tag）"
+        required: true
       admin_ui_tag:
-        description: "agent-platform-admin-ui 镜像 tag（前端仓库 commit sha；留空用 latest）"
-        required: false
-        default: "latest"
+        description: "agent-platform-admin-ui 镜像版本 tag（例如 v0.5.0，来自前端仓库的 git tag）"
+        required: true
 
 concurrency:
   group: deploy-production
@@ -31,8 +28,8 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
-          APP_IMAGE: ghcr.io/${{ github.repository_owner }}/agent-platform:${{ inputs.platform_tag || 'latest' }}
-          ADMIN_UI_IMAGE: ghcr.io/${{ github.repository_owner }}/agent-platform-admin-ui:${{ inputs.admin_ui_tag || 'latest' }}
+          APP_IMAGE: ghcr.io/${{ github.repository_owner }}/agent-platform:${{ inputs.platform_tag }}
+          ADMIN_UI_IMAGE: ghcr.io/${{ github.repository_owner }}/agent-platform-admin-ui:${{ inputs.admin_ui_tag }}
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519

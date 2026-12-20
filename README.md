@@ -17,9 +17,9 @@ AI 助手平台的**部署编排仓库**：集中管理 compose、入口网关�
 
 ```
 GitHub Actions
-  ├─ agent-platform-admin-ui：前端路径变更/手动 → npm ci + build → 推送 admin_ui 镜像到 GHCR
-  ├─ agent-platform：后端路径变更/手动 → mvn test → 推送 platform 镜像到 GHCR
-  ├─ agent-platform-deploy（本仓库）：手动 Run workflow（输入 platform_tag / admin_ui_tag）
+  ├─ agent-platform-admin-ui：推 v* tag → npm ci + build → 推送 admin_ui 镜像 :<tag> 到 GHCR
+  ├─ agent-platform：推 v* tag → mvn test → 推送 platform 镜像 :<tag> 到 GHCR
+  ├─ agent-platform-deploy（本仓库）：手动 Run workflow（输入 platform_tag / admin_ui_tag，均为版本 tag）
   │    → rsync compose/gateway/monitoring/postgres-init 到服务器 → 拉取两个镜像 → restart gateway → 探活
   └─ business-systems：独立发布自己的 compose 与 booking 镜像
 
@@ -165,25 +165,27 @@ ssh-keygen -t ed25519 -C "github-actions-idtp" -f ~/.ssh/idtp_deploy -N ""
 
 ## 5. 首次部署
 
-1. `business-systems` 推 `main`：测试 → 构建 booking 镜像 → 同步 stub 目录与 compose → 拉镜像启动。
-2. `agent-platform-admin-ui` 推 `main`（或 Actions 手动触发）：`npm ci && npm run build` → 构建并推送 `agent-platform-admin-ui` 镜像；记下本次 commit sha。
-3. `agent-platform` 推 `main`（或 Actions 手动触发）：`mvn test` → 构建并推送 `agent-platform` 镜像；记下本次 commit sha。
-4. 在本部署仓库 Actions → Run workflow：填写 `platform_tag` 与 `admin_ui_tag`（推荐填第 2、3 步的 commit sha，留空用 `latest`）→ rsync compose/gateway/monitoring/postgres-init 到服务器（`.env`、证书、ACME webroot 留在服务器，不覆盖也不删除）→ 拉取两个镜像 → `up -d` → `restart gateway` → 探活（平台 `/ping` 与 gateway `/healthz`）。
+1. `business-systems` 推 `main`：测试 → 构建 booking 镜像 → 同步 stub 目录与 compose → 拉镜像启动（接真实后台的生产环境不做这一步）。
+2. 管理后台发版：在 `agent-platform-admin-ui` 提交并推 `v*` tag（如 `v0.5.0`）→ Actions 跑 `npm ci && npm run build` → 推送 `agent-platform-admin-ui:v0.5.0`；记下版本 tag。
+3. 平台发版：在 `agent-platform` 提交并推 `v*` tag（如 `v0.5.0`）→ Actions 跑 `mvn test` → 推送 `agent-platform:v0.5.0`；记下版本 tag。
+4. 在本部署仓库 Actions → Run workflow：填写 `platform_tag` 与 `admin_ui_tag`（必填，填第 2、3 步的版本 tag；某一侧本次没改就沿用上一版 tag）→ rsync compose/gateway/monitoring/postgres-init 到服务器（`.env`、证书、ACME webroot 留在服务器，不覆盖也不删除）→ 拉取两个镜像 → `up -d` → `restart gateway` → 探活（平台 `/ping` 与 gateway `/healthz`）。
+
+> 应用仓库只在推 `v*` tag（`git tag -a v0.5.0 -m "release v0.5.0" && git push origin v0.5.0`）时构建镜像，普通 `main` 提交不产生镜像，也不维护 `latest`；每个版本只保留一个 `:<版本号>` 镜像。需要重建某个版本时在 Actions 重跑对应 tag 的 workflow。
 
 打开 `http://服务器IP/`（或配置证书后的 `https://域名/`）：若启用 Basic Auth 会先弹出认证框；登录后进入管理后台，发送一句话，SSE 事件应逐条出现，而不是等回答结束一次性刷出。入口有问题时看 `docker compose logs gateway`，页面静态服务看 `docker compose logs admin-ui`，平台问题看 `docker compose logs agent-platform`。
 
 ## 6. 更新与回滚
 
-- 后端更新：`agent-platform` 仓库推送 `main`（自动构建镜像）→ 在本仓库触发发布，填写新的 `platform_tag`（前端 tag 可保持不变）。
-- 管理后台更新：`agent-platform-admin-ui` 仓库推送 `main`（前端路径变更自动构建镜像）→ 在本仓库触发发布，填写新的 `admin_ui_tag`（后端 tag 可保持不变）。
-- 网关/监控/编排配置更新：修改本仓库对应文件并推 `main` → 在本仓库触发发布（脚本会同步配置并重启 gateway）。
+- 后端更新：`agent-platform` 提交并推送新的 `v*` tag（例如 `v0.5.1`）→ 自动构建 `:<版本号>` 镜像 → 在本仓库触发发布，填写新的 `platform_tag`（前端 tag 可保持不变）。
+- 管理后台更新：`agent-platform-admin-ui` 提交并推送新的 `v*` tag → 自动构建 `:<版本号>` 镜像 → 在本仓库触发发布，填写新的 `admin_ui_tag`（后端 tag 可保持不变）。
+- 网关/监控/编排配置更新：修改本仓库对应文件并推 `main` → 在本仓库触发发布（脚本会同步配置并重启 gateway，两个 tag 沿用当前版本）。
 - 业务系统：在 `business-systems` 仓库按原流程发布；stub 目录和 compose 由该仓库 workflow rsync 同步。
-- 回滚：在本仓库触发发布，把对应 tag 换回上一个 commit sha；或直接登录服务器用旧 tag 启动：
+- 回滚：在本仓库触发发布，把对应 tag 换回旧版本号；或直接登录服务器用旧版本镜像启动：
 
 ```bash
 cd /opt/idtp/agent-platform
-APP_IMAGE=ghcr.io/<owner>/agent-platform:<上一个 sha> \
-ADMIN_UI_IMAGE=ghcr.io/<owner>/agent-platform-admin-ui:<上一个 sha> \
+APP_IMAGE=ghcr.io/<owner>/agent-platform:<旧版本 tag> \
+ADMIN_UI_IMAGE=ghcr.io/<owner>/agent-platform-admin-ui:<旧版本 tag> \
 docker compose up -d
 docker compose restart gateway
 ```
@@ -227,7 +229,7 @@ docker exec -i agent-platform-pgvector psql -U postgres -d agent_platform \
 | 应用仓库只产镜像，部署编排独立成本仓库 | 前端、后端、部署三层职责清晰：`agent-platform` / `agent-platform-admin-ui` 不持有服务器密钥与生产编排；本仓库统一管理 compose、网关、监控、证书约定与发布，回滚切镜像 tag 即可 |
 | 入口网关放部署仓库 | nginx 的 TLS、Basic Auth、静态/API 路由与 SSE 策略属于基础设施入口，不归前端也不归后端；前端镜像只负责静态托管，gateway 由本仓库配置并挂载进官方 nginx 镜像 |
 | Runner 构建镜像 → GHCR，服务器只 `pull` | 生产机不装 JDK/Maven/Node；应用仓库同一 commit 产出同一镜像；服务器只同步运行时配置并拉镜像；构建失败不占线上资源 |
-| 手动触发部署 | 演示环境不需要每次 push 都部署；应用仓库 push 只构建镜像，真正上线由本仓库手动发布并填写两个 tag |
+| 手动触发部署 | 演示环境不需要每次 push 都上线；应用仓库只在推 `v*` tag 时构建版本镜像（不维护 latest），真正上线由本仓库手动发布并填写两个版本 tag |
 | 服务器不 clone，改用 rsync | compose / gateway / monitoring / postgres-init 是运行时文件；`.env`、TLS 证书与 ACME webroot 留在服务器由人工维护，不参与 rsync、`--delete` 也不会删除它们 |
 | 业务系统暂保留各自编排 | `business-systems` 是独立栈、独立发布；如后续服务继续增多，可把它的 compose 也收进本仓库按同样方式发布 |
 
