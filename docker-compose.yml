@@ -1,3 +1,7 @@
+# 固定 compose 项目名：本地目录名为 agent-platform-deploy，服务器运行目录为 /opt/idtp/agent-platform，
+# 两者必须共用同一网络与数据卷名（agent-platform_default / agent-platform_pgvector-data），避免换目录丢数据
+name: agent-platform
+
 # 平台部署编排（独立部署仓库 agent-platform-deploy）
 # 职责：PostgreSQL（业务库 + 知识向量，同实例两库）+ agent-platform（后端镜像）+ admin-ui（静态页面镜像）+ gateway（入口网关）
 # 应用源码不在本仓库：agent-platform 与 agent-platform-admin-ui 各自构建并推送镜像，本仓库只做编排与运行时配置
