@@ -1,0 +1,73 @@
+name: deploy
+
+# 部署编排仓库手动触发（Actions → Run workflow）。
+# 应用仓库只负责测试、构建并推送镜像；这里按版本 tag 拉取镜像、同步运行时配置并重启服务器栈。
+# 推荐两个 tag 都填写对应应用仓库的 commit sha；留空则使用 latest。
+on:
+  workflow_dispatch:
+    inputs:
+      platform_tag:
+        description: "agent-platform 镜像 tag（后端仓库 commit sha；留空用 latest）"
+        required: false
+        default: "latest"
+      admin_ui_tag:
+        description: "agent-platform-admin-ui 镜像 tag（前端仓库 commit sha；留空用 latest）"
+        required: false
+        default: "latest"
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync config and deploy
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          APP_IMAGE: ghcr.io/${{ github.repository_owner }}/agent-platform:${{ inputs.platform_tag || 'latest' }}
+          ADMIN_UI_IMAGE: ghcr.io/${{ github.repository_owner }}/agent-platform-admin-ui:${{ inputs.admin_ui_tag || 'latest' }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          SSH_OPTS="-i $HOME/.ssh/id_ed25519 -p $SSH_PORT"
+
+          # 服务器只保留运行文件；.env、TLS 证书、ACME webroot 与历史 knowledge 目录由服务器维护，不覆盖/不删除
+          ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" \
+            "mkdir -p /opt/idtp/agent-platform/deploy/acme-webroot /opt/idtp/agent-platform/deploy/certs"
+          rsync -az --delete -e "ssh $SSH_OPTS" \
+            --exclude '.git/' \
+            --exclude '.github/' \
+            --exclude '.env' \
+            --exclude 'deploy/certs' \
+            --exclude 'deploy/acme-webroot' \
+            --exclude 'knowledge/' \
+            ./ "$SSH_USER@$SSH_HOST:/opt/idtp/agent-platform/"
+
+          ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "
+            set -e
+            cd /opt/idtp/agent-platform
+            export APP_IMAGE='$APP_IMAGE'
+            export ADMIN_UI_IMAGE='$ADMIN_UI_IMAGE'
+            docker compose pull agent-platform admin-ui
+            docker compose up -d --remove-orphans --no-build
+            # 网关配置通过挂载进入容器，重启 gateway 让 40-render-config.sh 按新配置/证书重新生成并加载
+            docker compose restart gateway
+
+            for i in \$(seq 1 30); do
+              if curl -fsS http://127.0.0.1:8000/ping >/dev/null \
+                && curl -fsS http://127.0.0.1/healthz >/dev/null; then
+                exit 0
+              fi
+              if [ \"\$i\" = 30 ]; then exit 1; fi
+              sleep 2
+            done
+          "

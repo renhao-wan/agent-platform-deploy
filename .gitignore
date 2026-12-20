@@ -1,0 +1,14 @@
+# Local secrets (never commit)
+.env
+
+# TLS certificates and ACME challenge files (generated on server)
+deploy/certs/*
+!deploy/certs/.gitkeep
+deploy/acme-webroot/*
+!deploy/acme-webroot/.gitkeep
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
