@@ -62,10 +62,11 @@ chmod 600 /opt/idtp/agent-platform/.env
 
 ```dotenv
 JWT_SECRET=...                      # openssl rand -base64 48
+BOOKING_SERVICE_KEY=...             # 必填：访问 meeting-booking 的服务级凭证，须与 business-systems/.env 同名变量一致；openssl rand -base64 32
 CREDENTIAL_ENCRYPTION_KEY=...       # 必填：openssl rand -base64 32；加密业务系统连接凭证与模型 API Key
 # CREDENTIAL_ENCRYPTION_KEY_PREVIOUS= # 可选：密钥轮换期间填上一把，旧密文重加密完成后移除
 # 没有域名就留空：gateway 在 80 提供 HTTP；填域名并把证书放进 deploy/certs 后自动启用 HTTPS
-DEMO_DOMAIN=
+TLS_DOMAIN=
 # Basic Auth 可选：两个都非空才启用，只拦管理后台页面（API 仍走 Bearer JWT）
 # BASIC_AUTH_USER=demo
 # BASIC_AUTH_HASH='$apr1$...'       # 单引号！哈希里的 $ 会被 compose 当作变量插值
@@ -83,8 +84,8 @@ DB_PASSWORD=...                      # 必填：生产用强密码（openssl ran
 # 权限：im:message、im:message:send_as_bot、cardkit:card:write；事件与回调订阅选长连接
 # FEISHU_APP_ID=cli_xxx
 # FEISHU_APP_SECRET=...
-# 每用户令牌绑定链接的根地址（用户浏览器可访问的平台入口；生产填域名，如 https://ai.example.com）
-# PLATFORM_PUBLIC_BASE_URL=
+# 每用户令牌绑定链接与 OAuth 回调的公开入口根地址（必填；用户浏览器可访问的平台入口，如 https://ai.example.com）
+PLATFORM_PUBLIC_BASE_URL=https://ai.example.com
 # USER_TOKEN_BIND_CODE_TTL_SECONDS=600
 # 可观测性：飞书自定义机器人 webhook 与 Grafana 管理员密码（webhook 仅在启用 monitoring 时用到）
 # FEISHU_WEBHOOK_URL=https://open.feishu.cn/open-apis/bot/v2/hook/...
@@ -121,7 +122,7 @@ certbot certonly --webroot -w /opt/idtp/agent-platform/deploy/acme-webroot \
   --work-dir /var/lib/letsencrypt --logs-dir /var/log/letsencrypt
 ```
 
-证书会写到 `deploy/certs/live/demo.example.com/`；在 `.env` 设置 `DEMO_DOMAIN=demo.example.com`，然后重启网关：
+证书会写到 `deploy/certs/live/demo.example.com/`；在 `.env` 设置 `TLS_DOMAIN=demo.example.com`，然后重启网关：
 
 ```bash
 cd /opt/idtp/agent-platform && docker compose restart gateway
@@ -145,7 +146,9 @@ curl https://get.acme.sh | sh -s email=you@example.com
   --reloadcmd "cd /opt/idtp/agent-platform && docker compose restart gateway"
 ```
 
-acme.sh 安装后证书是平铺的 `deploy/certs/fullchain.pem` / `privkey.pem`，入口脚本会优先探测这对文件，`DEMO_DOMAIN` 可留空。
+acme.sh 安装后证书是平铺的 `deploy/certs/fullchain.pem` / `privkey.pem`，入口脚本会优先探测这对文件，`TLS_DOMAIN` 可留空。
+
+也可以显式指定证书路径（容器内路径，需位于挂载的 `/etc/nginx/certs` 下）：在 `.env` 设置 `TLS_CERT_FILE` 与 `TLS_KEY_FILE`；只要设置了其中之一但证书/私钥文件不存在，gateway 会直接启动失败，不再静默回退 HTTP。
 
 ## 3. GHCR 可见性
 
@@ -167,6 +170,7 @@ acme.sh 安装后证书是平铺的 `deploy/certs/fullchain.pem` / `privkey.pem`
 |---|---|
 | `SSH_HOST` / `SSH_USER` / `SSH_PORT` | 服务器登录（端口可省略，默认 22） |
 | `SSH_KEY` | 部署专用私钥（无 passphrase） |
+| `SSH_KNOWN_HOSTS` | 服务器主机公钥（`known_hosts` 行，固定指纹，防止中间人劫持；不配置则部署直接失败） |
 
 推荐在 Settings → Environments 新建 `production` 并配置保护规则（如 Required reviewers）；workflow 的 deploy job 已绑定 `environment: production`，启用后发布需审批通过才执行。建议把上述 SSH Secrets 放在该 environment 下，并给部署任务保持最小权限（workflow 已显式声明 `permissions: contents: read`）。SSH 账号使用专用部署用户（只授予 compose/rsync 所需目录权限，优先不用 root）。
 
@@ -177,6 +181,10 @@ acme.sh 安装后证书是平铺的 `deploy/certs/fullchain.pem` / `privkey.pem`
 ```bash
 ssh-keygen -t ed25519 -C "github-actions-idtp" -f ~/.ssh/idtp_deploy -N ""
 # 公钥追加到服务器部署用户 ~/.ssh/authorized_keys，私钥内容填入 SSH_KEY Secret
+
+# 生成 SSH_KNOWN_HOSTS：在可信网络扫描后人工核对主机指纹，把输出整行填入 Secret
+ssh-keyscan -p 22 -H <服务器 IP 或域名>
+# 与服务器控制台/云厂商显示的指纹核对一致后再保存，不要直接盲信扫描结果
 ```
 
 ### 定期轮换
@@ -184,7 +192,7 @@ ssh-keygen -t ed25519 -C "github-actions-idtp" -f ~/.ssh/idtp_deploy -N ""
 建议每 90–180 天、或人员变动/疑似泄露时轮换：
 
 1. 生成新密钥对（如 `~/.ssh/idtp_deploy_202606`），把新公钥追加到服务器部署用户 `~/.ssh/authorized_keys`；
-2. 更新 GitHub 的 `SSH_KEY` Secret（按需同步 `SSH_HOST` / `SSH_USER` / `SSH_PORT`）；
+2. 更新 GitHub 的 `SSH_KEY` Secret（按需同步 `SSH_HOST` / `SSH_USER` / `SSH_PORT`；若服务器主机密钥变化，同步核对并更新 `SSH_KNOWN_HOSTS`）；
 3. 在 Actions 手动触发一次部署，确认新密钥可登录并完成发布；
 4. 从服务器 `~/.ssh/authorized_keys` 删除旧公钥，并安全删除本地旧私钥；
 5. 确认 Actions 运行记录无异常，再把旧公钥相关记录清理完毕。

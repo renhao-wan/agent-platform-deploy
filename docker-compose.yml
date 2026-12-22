@@ -54,6 +54,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env (openssl rand -base64 24)}
       # 必填：缺失时 compose 直接报错，而不是让应用带着可伪造的默认密钥跑起来
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (openssl rand -base64 48)}
+      # 必填：访问 meeting-booking 的服务级凭证，须与 business-systems/.env 中的同名变量一致
+      BOOKING_SERVICE_KEY: ${BOOKING_SERVICE_KEY:?BOOKING_SERVICE_KEY must be set in .env (openssl rand -base64 32)}
       # 必填：凭证加密密钥（32 字节 Base64），用于业务系统连接凭证与模型 API Key
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?CREDENTIAL_ENCRYPTION_KEY must be set in .env (openssl rand -base64 32)}
       # 可选：密钥轮换期间的上一把密钥，旧记录重加密完成后移除
@@ -69,8 +71,8 @@ services:
       FEISHU_BOT_ENABLED: ${FEISHU_BOT_ENABLED:-true}
       FEISHU_LONG_CONNECTION_ENABLED: ${FEISHU_LONG_CONNECTION_ENABLED:-true}
       FEISHU_OPEN_API_BASE_URL: ${FEISHU_OPEN_API_BASE_URL:-https://open.feishu.cn}
-      # 每用户令牌绑定链接的公开入口根地址（用户浏览器访问平台用；生产填域名，如 https://ai.example.com）
-      PLATFORM_PUBLIC_BASE_URL: ${PLATFORM_PUBLIC_BASE_URL:-http://localhost}
+      # 每用户令牌绑定链接与 OAuth 回调的公开入口根地址（必填；用户浏览器访问平台用，如 https://ai.example.com）
+      PLATFORM_PUBLIC_BASE_URL: ${PLATFORM_PUBLIC_BASE_URL:?PLATFORM_PUBLIC_BASE_URL must be set in .env (public base URL, e.g. https://ai.example.com)}
       USER_TOKEN_BIND_CODE_TTL_SECONDS: ${USER_TOKEN_BIND_CODE_TTL_SECONDS:-600}
     depends_on:
       postgres:
@@ -102,8 +104,11 @@ services:
       - "${HTTP_PORT_BINDING:-80:80}"
       - "${HTTPS_PORT_BINDING:-443:443}"
     environment:
-      # 有域名且 deploy/certs 下存在证书（或 live/$DEMO_DOMAIN/）时自动启用 HTTPS
-      DEMO_DOMAIN: ${DEMO_DOMAIN:-}
+      # 有域名且 deploy/certs 下存在证书（或 live/$TLS_DOMAIN/）时自动启用 HTTPS
+      TLS_DOMAIN: ${TLS_DOMAIN:-}
+      # 可选：显式指定容器内证书/私钥路径；设置后文件不存在会拒绝启动，不再静默回退 HTTP
+      TLS_CERT_FILE: ${TLS_CERT_FILE:-}
+      TLS_KEY_FILE: ${TLS_KEY_FILE:-}
       # Basic Auth 可选：两个都非空才启用，只拦管理后台页面（API 走 Bearer JWT，避免 Authorization 头冲突）
       BASIC_AUTH_USER: ${BASIC_AUTH_USER:-}
       BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:-}

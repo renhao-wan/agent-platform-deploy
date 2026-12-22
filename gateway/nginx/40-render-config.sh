@@ -12,16 +12,24 @@ CERT_DIR="${TLS_CERT_DIR:-/etc/nginx/certs}"
 CERT_FILE="${TLS_CERT_FILE:-}"
 KEY_FILE="${TLS_KEY_FILE:-}"
 
+# 显式指定了证书路径却不存在：拒绝启动，不能静默降级为 HTTP
+if [ -n "$CERT_FILE" ] || [ -n "$KEY_FILE" ]; then
+  if [ -z "$CERT_FILE" ] || [ -z "$KEY_FILE" ] || [ ! -f "$CERT_FILE" ] || [ ! -f "$KEY_FILE" ]; then
+    echo "[gateway] 已配置 TLS_CERT_FILE/TLS_KEY_FILE，但证书或私钥文件不存在：CERT=${CERT_FILE:-<空>} KEY=${KEY_FILE:-<空>}" >&2
+    exit 1
+  fi
+fi
+
 if [ -z "$CERT_FILE" ] && [ -f "$CERT_DIR/fullchain.pem" ] && [ -f "$CERT_DIR/privkey.pem" ]; then
   CERT_FILE="$CERT_DIR/fullchain.pem"
   KEY_FILE="$CERT_DIR/privkey.pem"
 fi
 
-if [ -z "$CERT_FILE" ] && [ -n "${DEMO_DOMAIN:-}" ] \
-   && [ -f "$CERT_DIR/live/$DEMO_DOMAIN/fullchain.pem" ] \
-   && [ -f "$CERT_DIR/live/$DEMO_DOMAIN/privkey.pem" ]; then
-  CERT_FILE="$CERT_DIR/live/$DEMO_DOMAIN/fullchain.pem"
-  KEY_FILE="$CERT_DIR/live/$DEMO_DOMAIN/privkey.pem"
+if [ -z "$CERT_FILE" ] && [ -n "${TLS_DOMAIN:-}" ] \
+   && [ -f "$CERT_DIR/live/$TLS_DOMAIN/fullchain.pem" ] \
+   && [ -f "$CERT_DIR/live/$TLS_DOMAIN/privkey.pem" ]; then
+  CERT_FILE="$CERT_DIR/live/$TLS_DOMAIN/fullchain.pem"
+  KEY_FILE="$CERT_DIR/live/$TLS_DOMAIN/privkey.pem"
 fi
 
 rm -rf "$RUNTIME_DIR"

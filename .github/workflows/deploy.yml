@@ -46,13 +46,19 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           APP_IMAGE: ghcr.io/${{ github.repository_owner }}/agent-platform:${{ inputs.platform_tag }}
           ADMIN_UI_IMAGE: ghcr.io/${{ github.repository_owner }}/agent-platform-admin-ui:${{ inputs.admin_ui_tag }}
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          if [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo "::error::缺少 SSH_KNOWN_HOSTS Secret（服务器主机公钥，生成方式见 README §4）"
+            exit 1
+          fi
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
           SSH_OPTS="-i $HOME/.ssh/id_ed25519 -p $SSH_PORT"
 
           # 服务器只保留运行文件；.env、TLS 证书、ACME webroot 与 contracts/ 契约文件由服务器维护，不覆盖/不删除
