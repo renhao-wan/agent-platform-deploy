@@ -12,3 +12,6 @@ deploy/acme-webroot/*
 Thumbs.db
 .idea/
 .vscode/
+
+# Runtime-managed OpenAPI contracts (uploaded to server / local run, not versioned)
+contracts/*.json

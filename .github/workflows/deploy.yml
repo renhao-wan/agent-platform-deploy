@@ -2,6 +2,8 @@ name: deploy
 
 # 部署编排仓库手动触发（Actions → Run workflow）。
 # 应用仓库在推 v* 发布 tag 时构建并推送对应版本镜像；这里按版本 tag 拉取镜像、同步运行时配置并重启服务器栈。
+# deploy job 绑定 GitHub Environment `production`：在仓库 Settings → Environments 可为它配置 Required reviewers 等保护规则，
+# 并建议把 SSH Secrets 放在该 environment 下；部署密钥每 90–180 天或人员变动时轮换（见 README §4）。
 on:
   workflow_dispatch:
     inputs:
@@ -16,8 +18,12 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
+    environment: production
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,15 +55,16 @@ jobs:
           ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           SSH_OPTS="-i $HOME/.ssh/id_ed25519 -p $SSH_PORT"
 
-          # 服务器只保留运行文件；.env、TLS 证书与 ACME webroot 由服务器维护，不覆盖/不删除
+          # 服务器只保留运行文件；.env、TLS 证书、ACME webroot 与 contracts/ 契约文件由服务器维护，不覆盖/不删除
           ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" \
-            "mkdir -p /opt/idtp/agent-platform/deploy/acme-webroot /opt/idtp/agent-platform/deploy/certs"
+            "mkdir -p /opt/idtp/agent-platform/deploy/acme-webroot /opt/idtp/agent-platform/deploy/certs /opt/idtp/agent-platform/contracts"
           rsync -az --delete -e "ssh $SSH_OPTS" \
             --exclude '.git/' \
             --exclude '.github/' \
             --exclude '.env' \
             --exclude 'deploy/certs' \
             --exclude 'deploy/acme-webroot' \
+            --exclude 'contracts/' \
             ./ "$SSH_USER@$SSH_HOST:/opt/idtp/agent-platform/"
 
           ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "

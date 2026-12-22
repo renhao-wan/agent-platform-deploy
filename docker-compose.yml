@@ -16,13 +16,14 @@ services:
     environment:
       POSTGRES_DB: agent_platform
       POSTGRES_USER: ${DB_USERNAME:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env (openssl rand -base64 24)}
       # 统一时区与初始化参数：UTF8 编码、C.UTF-8 排序（中英文与 ASCII 顺序稳定），空库初始化一次
       TZ: Asia/Shanghai
       PGTZ: Asia/Shanghai
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
     ports:
-      - "${PG_PORT_BINDING:-5433:5432}"
+      # 默认只绑本机回环，供本机 IDE/psql 与 SSH 隧道访问；不暴露公网
+      - "${PG_PORT_BINDING:-127.0.0.1:5433:5432}"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     shm_size: 128mb
@@ -50,7 +51,7 @@ services:
     environment:
       SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/agent_platform"
       DB_USERNAME: ${DB_USERNAME:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env (openssl rand -base64 24)}
       # 必填：缺失时 compose 直接报错，而不是让应用带着可伪造的默认密钥跑起来
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (openssl rand -base64 48)}
       # 必填：凭证加密密钥（32 字节 Base64），用于业务系统连接凭证与模型 API Key
@@ -113,6 +114,9 @@ services:
       - ./gateway/nginx/40-render-config.sh:/docker-entrypoint.d/40-render-config.sh:ro
       - ${TLS_CERT_DIR:-./deploy/certs}:/etc/nginx/certs:ro
       - ${ACME_WEBROOT_DIR:-./deploy/acme-webroot}:/var/www/acme:ro
+      # 运行时挂载的手工维护 OpenAPI 契约（服务器/本机人工放置，不进 git、不随发布同步）；
+      # 平台容器经内网 http://gateway/contracts/<name>.json 拉取
+      - ./contracts:/var/www/contracts:ro
     depends_on:
       - agent-platform
       - admin-ui

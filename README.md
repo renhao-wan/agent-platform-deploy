@@ -24,7 +24,7 @@ GitHub Actions
   └─ business-systems：独立发布自己的 compose 与 booking 镜像
 
 服务器只保留运行文件，不 clone 任何仓库：
-  /opt/idtp/agent-platform/   docker-compose.yml  gateway/nginx/  monitoring/
+  /opt/idtp/agent-platform/   docker-compose.yml  gateway/nginx/  monitoring/  contracts/
                               deploy/certs/  deploy/acme-webroot/  .env
   /opt/idtp/business-systems/ docker-compose.yml  expense/  repair/
 ```
@@ -50,7 +50,12 @@ mkdir -p /opt/idtp/business-systems
 
 ## 2. 平台 `.env`
 
-`/opt/idtp/agent-platform/.env`（`chmod 600`）：
+`/opt/idtp/agent-platform/.env`（属主为部署用户或 root，`chmod 600`；发布 workflow 不覆盖也不删除它）：
+
+```bash
+sudo chown <部署用户>:<部署用户> /opt/idtp/agent-platform/.env
+chmod 600 /opt/idtp/agent-platform/.env
+```
 
 模型配置（对话模型的接口地址、模型名、API Key）保存在平台数据库，
 启动后在管理后台「模型配置」页面维护，保存即生效，**不需要写入 `.env`**。
@@ -67,13 +72,13 @@ DEMO_DOMAIN=
 # 应用镜像由发布 workflow 按输入 tag 注入；也可在这里固定默认值
 # APP_IMAGE=ghcr.io/<owner>/agent-platform:<sha>
 # ADMIN_UI_IMAGE=ghcr.io/<owner>/agent-platform-admin-ui:<sha>
-# 入口网关与平台端口（平台 8000 只绑回环，公网只经 gateway）
+# 入口网关与平台端口（平台 8000、PostgreSQL 5433 只绑回环，公网只经 gateway）
 # HTTP_PORT_BINDING=80:80
 # HTTPS_PORT_BINDING=443:443
 # APP_PORT_BINDING=127.0.0.1:8000:8000
-# PG_PORT_BINDING=127.0.0.1:5433:5432
+PG_PORT_BINDING=127.0.0.1:5433:5432
 # DB_USERNAME=postgres                # 默认 postgres
-# DB_PASSWORD=postgres                # 生产务必改强密码，并同步修改上面的 PostgreSQL 密码
+DB_PASSWORD=...                      # 必填：生产用强密码（openssl rand -base64 24），compose 用 :? 校验
 # 飞书机器人门面与身份交换（可选）：同一个企业自建应用的凭证；留空则飞书门面不装配
 # 权限：im:message、im:message:send_as_bot、cardkit:card:write；事件与回调订阅选长连接
 # FEISHU_APP_ID=cli_xxx
@@ -87,6 +92,9 @@ DEMO_DOMAIN=
 # FEISHU_WEBHOOK_KEYWORD=告警
 GRAFANA_ADMIN_PASSWORD=改成强密码    # 必填：compose 解析全部服务时校验，任何 compose 命令都必须设置
 ```
+
+- `.env` 属主与权限：`chown <部署用户>:<部署用户> .env && chmod 600 .env`，只允许属主读写；不要复制进仓库、临时目录或备份目录。
+- 备份隔离：数据库备份与 `.env`、TLS 证书分开存放（见 §6「备份」），备份文件只允许属主读，并定期加密后异地/离线保存。
 
 生成 Basic Auth 哈希（nginx 支持 APR1 与 bcrypt；任选其一，推荐 `openssl passwd -apr1`）：
 
@@ -151,7 +159,7 @@ acme.sh 安装后证书是平铺的 `deploy/certs/fullchain.pem` / `privkey.pem`
 
 > 大陆服务器拉 `ghcr.io` 可能较慢；实测经常超时的话，把各应用仓库 workflow 里的镜像地址换成阿里云 ACR 并加登录步骤。
 
-## 4. GitHub Secret
+## 4. GitHub Secret 与环境保护
 
 **本部署仓库**配（Settings → Secrets and variables → Actions）：
 
@@ -160,19 +168,33 @@ acme.sh 安装后证书是平铺的 `deploy/certs/fullchain.pem` / `privkey.pem`
 | `SSH_HOST` / `SSH_USER` / `SSH_PORT` | 服务器登录（端口可省略，默认 22） |
 | `SSH_KEY` | 部署专用私钥（无 passphrase） |
 
+推荐在 Settings → Environments 新建 `production` 并配置保护规则（如 Required reviewers）；workflow 的 deploy job 已绑定 `environment: production`，启用后发布需审批通过才执行。建议把上述 SSH Secrets 放在该 environment 下，并给部署任务保持最小权限（workflow 已显式声明 `permissions: contents: read`）。SSH 账号使用专用部署用户（只授予 compose/rsync 所需目录权限，优先不用 root）。
+
 `business-systems` 仓库也需配一份用于它自己的发布；`agent-platform` 与 `agent-platform-admin-ui` 只构建推送镜像，**不需要**服务器密钥。
+
+### 首次生成
 
 ```bash
 ssh-keygen -t ed25519 -C "github-actions-idtp" -f ~/.ssh/idtp_deploy -N ""
-# 公钥追加到服务器 ~/.ssh/authorized_keys，私钥内容填入本仓库的 SSH_KEY
+# 公钥追加到服务器部署用户 ~/.ssh/authorized_keys，私钥内容填入 SSH_KEY Secret
 ```
+
+### 定期轮换
+
+建议每 90–180 天、或人员变动/疑似泄露时轮换：
+
+1. 生成新密钥对（如 `~/.ssh/idtp_deploy_202606`），把新公钥追加到服务器部署用户 `~/.ssh/authorized_keys`；
+2. 更新 GitHub 的 `SSH_KEY` Secret（按需同步 `SSH_HOST` / `SSH_USER` / `SSH_PORT`）；
+3. 在 Actions 手动触发一次部署，确认新密钥可登录并完成发布；
+4. 从服务器 `~/.ssh/authorized_keys` 删除旧公钥，并安全删除本地旧私钥；
+5. 确认 Actions 运行记录无异常，再把旧公钥相关记录清理完毕。
 
 ## 5. 首次部署
 
 1. `business-systems` 推 `main`：测试 → 构建 booking 镜像 → 同步 stub 目录与 compose → 拉镜像启动（接真实后台的生产环境不做这一步）。
 2. 管理后台发版：在 `agent-platform-admin-ui` 提交并推 `v*` tag（如 `v0.5.0`）→ Actions 跑 `npm ci && npm run build` → 推送 `agent-platform-admin-ui:v0.5.0`；记下版本 tag。
 3. 平台发版：在 `agent-platform` 提交并推 `v*` tag（如 `v0.5.0`）→ Actions 跑 `mvn test` → 推送 `agent-platform:v0.5.0`；记下版本 tag。
-4. 在本部署仓库 Actions → Run workflow：填写 `platform_tag` 与 `admin_ui_tag`（必填，填第 2、3 步的版本 tag；某一侧本次没改就沿用上一版 tag）→ rsync compose/gateway/monitoring 到服务器（`.env`、证书、ACME webroot 留在服务器，不覆盖也不删除）→ 拉取两个镜像 → `up -d` → `restart gateway` → 探活（平台 `/ping` 与 gateway `/healthz`）。
+4. 在本部署仓库 Actions → Run workflow：填写 `platform_tag` 与 `admin_ui_tag`（必填，填第 2、3 步的版本 tag；某一侧本次没改就沿用上一版 tag）→ rsync compose/gateway/monitoring 到服务器（`.env`、证书、ACME webroot、`contracts/` 留在服务器，不覆盖也不删除）→ 拉取两个镜像 → `up -d` → `restart gateway` → 探活（平台 `/ping` 与 gateway `/healthz`）。
 
 > 应用仓库只在推 `v*` tag（`git tag -a v0.5.0 -m "release v0.5.0" && git push origin v0.5.0`）时构建镜像，普通 `main` 提交不产生镜像，也不维护 `latest`；每个版本只保留一个 `:<版本号>` 镜像。需要重建某个版本时在 Actions 重跑对应 tag 的 workflow。
 
@@ -194,8 +216,15 @@ docker compose up -d
 docker compose restart gateway
 ```
 
-- 备份（演示环境可加 cron）：
-  `docker exec agent-platform-postgres pg_dump -U postgres agent_platform | gzip > backup-agent-platform.sql.gz`
+- 备份（与 `.env` 分开存放；备份文件仅属主可读，演示环境可加 cron）：
+
+  ```bash
+  mkdir -p /opt/idtp/backup && chmod 700 /opt/idtp/backup
+  (umask 077; docker exec agent-platform-postgres pg_dump -U postgres agent_platform \
+    | gzip > "/opt/idtp/backup/agent-platform-$(date +%F).sql.gz")
+  ```
+
+  备份目录不要放 `.env`、TLS 证书或连接凭证；建议加密后异地/离线保存，并定期做恢复演练。
 
 ## 7. 首次部署后改密码
 
@@ -232,7 +261,7 @@ docker exec -i agent-platform-postgres psql -U postgres -d agent_platform \
 | 入口网关放部署仓库 | nginx 的 TLS、Basic Auth、静态/API 路由与 SSE 策略属于基础设施入口，不归前端也不归后端；前端镜像只负责静态托管，gateway 由本仓库配置并挂载进官方 nginx 镜像 |
 | Runner 构建镜像 → GHCR，服务器只 `pull` | 生产机不装 JDK/Maven/Node；应用仓库同一 commit 产出同一镜像；服务器只同步运行时配置并拉镜像；构建失败不占线上资源 |
 | 手动触发部署 | 演示环境不需要每次 push 都上线；应用仓库只在推 `v*` tag 时构建版本镜像（不维护 latest），真正上线由本仓库手动发布并填写两个版本 tag |
-| 服务器不 clone，改用 rsync | compose / gateway / monitoring 是运行时文件；`.env`、TLS 证书与 ACME webroot 留在服务器由人工维护，不参与 rsync、`--delete` 也不会删除它们 |
+| 服务器不 clone，改用 rsync | compose / gateway / monitoring 是运行时文件；`.env`、TLS 证书、ACME webroot 与 `contracts/` 契约文件留在服务器由人工维护，不参与 rsync、`--delete` 也不会删除它们 |
 | 业务系统暂保留各自编排 | `business-systems` 是独立栈、独立发布；如后续服务继续增多，可把它的 compose 也收进本仓库按同样方式发布 |
 
 代价：依赖 GHCR（大陆拉取可能慢，可换 ACR）；三个镜像包要设为 public；本部署仓库需配 SSH Secret；本地完整启动需先准备两个应用镜像。
@@ -245,7 +274,7 @@ cd ../agent-platform && docker build -t agent-platform:local .
 cd ../agent-platform-admin-ui && docker build -t agent-platform-admin-ui:local .
 
 # 2. 在本仓库配置 .env 并启动
-cd ../agent-platform-deploy && cp .env.example .env   # 填 JWT_SECRET、CREDENTIAL_ENCRYPTION_KEY、GRAFANA_ADMIN_PASSWORD 等；模型配置在管理后台「模型配置」填写
+cd ../agent-platform-deploy && cp .env.example .env   # 填 JWT_SECRET、CREDENTIAL_ENCRYPTION_KEY、DB_PASSWORD、GRAFANA_ADMIN_PASSWORD 等；模型配置在管理后台「模型配置」填写
 docker compose up -d
 # 前端本地开发可在 agent-platform-admin-ui 中 npm run dev（代理 /api、/admin 到 localhost:8000）
 
@@ -277,3 +306,13 @@ docker compose --profile monitoring up -d --no-build
 - 用户绑定：管理员可在管理后台「入站身份绑定」页绑定，或调用 `PUT /admin/identities/feishu/{open_id}`（`userId` 为平台用户 id，例如 `staff01` 对应 2）；出站业务系统账号在「业务系统映射」页维护。未绑定的用户私聊机器人会收到「请联系管理员绑定」提示。
 - 当前仅支持与机器人**私聊**发文本消息；群聊、非文本消息会收到提示。回复是 CardKit 流式卡片（状态区 + 正文区），敏感操作另发独立确认卡片，点击后 toast 提示并继续执行；回调超时（默认 300 秒）后点击提示「已超时，请重新发起」。
 - 实现与约束见平台仓库 `docs/decisions/13-飞书门面.md`。
+
+## 13. 静态契约托管（真实后台不暴露 OpenAPI 时）
+
+真实存量后台不改源码、不要求暴露 `/openapi.json` 或 `/v3/api-docs`，则人工维护一份 OpenAPI 3 / Swagger 2.0 的 JSON 契约放到服务器 `/opt/idtp/agent-platform/contracts/`（与 `.env`、证书同类的运行时文件：不进 git，发布 workflow 的 rsync 排除 `contracts/`，`--delete` 不覆盖也不删除），由 gateway 把 `./contracts` 只读挂载到 `/var/www/contracts`，nginx 在 `/contracts/` 下提供 GET 静态文件（只允许内网来源访问，不挂 Basic Auth）：
+
+- 契约文件人工上传（`scp` 或直接在服务器编辑）；替换后下一次请求即生效，无需重启 gateway 或平台，在管理后台触发同步或等下一次 5 分钟对账即可。
+- 本地开发：把文件放进本地 `agent-platform-deploy/contracts/`（`.gitignore` 已忽略 `contracts/*.json`）。
+- 管理后台「契约来源」：契约地址填 `http://gateway/contracts/<文件名>.json`，契约拉取认证选 `none`；**调用基地址显式填真实后台地址**（静态契约的 URL origin 是 nginx，不能默认取 origin）。
+- 平台只解析 JSON，所以契约文件必须是 JSON 而非 YAML。维护约定与本地样例见 `contracts/README.md`。
+- 新工具默认禁用，由管理员在工具目录启用并配置权限/确认治理。
