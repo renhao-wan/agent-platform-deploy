@@ -60,8 +60,6 @@ services:
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?CREDENTIAL_ENCRYPTION_KEY must be set in .env (openssl rand -base64 32)}
       # 可选：密钥轮换期间的上一把密钥，旧记录重加密完成后移除
       CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: ${CREDENTIAL_ENCRYPTION_KEY_PREVIOUS:-}
-      # 工具路由（可选）：空值时节点不装配
-      WATTAI_API_KEY: ${WATTAI_API_KEY:-}
       # 业务系统跑在隔壁 business-systems 栈里，与本栈不在一个 docker 网络，故经宿主机发布端口访问
       GATEWAY_BACKEND_HOST: host.docker.internal
       TZ: Asia/Shanghai
