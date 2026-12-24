@@ -29,7 +29,7 @@ GitHub Actions
   /opt/idtp/business-systems/ docker-compose.yml  expense/  repair/
 ```
 
-飞书机器人门面采用长连接，阶段 0.2 已用 `oapi-sdk-java` 2.8.7 实测长连接 + 卡片回调通过，因此只需平台**出站**访问 `open.feishu.cn:443`，不需要公网回调；若未来改用不支持的 SDK 或形态，再按 ROADMAP 备选方案在 gateway 放行回调路径与 443 入站。
+飞书机器人门面采用长连接，阶段 0.2 已用 `oapi-sdk-java` 2.8.7 实测长连接 + 卡片回调通过，因此只需平台**出站**访问 `open.feishu.cn:443`，不需要公网回调；若未来改用不支持的 SDK 或形态，再按 ROADMAP 备选方案在 gateway 放行回调路径与 443 入站。当前定位为**单企业、单飞书机器人**：一套部署只配置一套飞书自建应用凭证，多机器人、多租户 SaaS 不在当前部署形态内，属于后续可拓展方向。
 
 ## 1. 服务器初始化
 
@@ -62,7 +62,6 @@ chmod 600 /opt/idtp/agent-platform/.env
 
 ```dotenv
 JWT_SECRET=...                      # openssl rand -base64 48
-BOOKING_SERVICE_KEY=...             # 必填：访问 meeting-booking 的服务级凭证，须与 business-systems/.env 同名变量一致；openssl rand -base64 32
 CREDENTIAL_ENCRYPTION_KEY=...       # 必填：openssl rand -base64 32；加密业务系统连接凭证与模型 API Key
 # CREDENTIAL_ENCRYPTION_KEY_PREVIOUS= # 可选：密钥轮换期间填上一把，旧密文重加密完成后移除
 # 没有域名就留空：gateway 在 80 提供 HTTP；填域名并把证书放进 deploy/certs 后自动启用 HTTPS
@@ -105,7 +104,7 @@ openssl passwd -apr1 '换成强密码'
 # python3 -c "import bcrypt; print(bcrypt.hashpw(b'换成强密码', bcrypt.gensalt()).decode())"
 ```
 
-> Basic Auth 只拦管理后台页面（gateway 的 `location /` 反代到 admin-ui）。`/api/`、`/admin/` 不启用 Basic Auth——前端 fetch 会带 `Authorization: Bearer <JWT>`，若 nginx 同时要求 Basic 会与 Bearer 冲突；API 安全由平台 JWT + RBAC（以及前面的 Basic Auth 隐藏入口页面）保证。每用户令牌绑定落地页 `/bind-token`（凭一次性绑定码保护）与静态资源 `/assets/` 也不经 Basic Auth，否则终端用户无法从飞书链接打开绑定页。不需要 Basic Auth 时把两项留空即可。
+> Basic Auth 只拦管理后台页面（gateway 的 `location /` 反代到 admin-ui）。`/api/`、`/admin/` 不启用 Basic Auth——前端 fetch 会带 `Authorization: Bearer <JWT>`，若 nginx 同时要求 Basic 会与 Bearer 冲突；API 安全由平台 JWT + RBAC（以及前面的 Basic Auth 隐藏入口页面）保证。每用户令牌绑定落地页 `/bind-token`（凭一次性绑定码保护）与飞书未绑定新用户的自助绑定页 `/bind-account`（凭一次性绑定码访问的公开页）、静态资源 `/assets/` 也不经 Basic Auth，否则终端用户无法从飞书链接打开绑定页。不需要 Basic Auth 时把两项留空即可。
 
 ### TLS（certbot 或 acme.sh，二选一）
 
