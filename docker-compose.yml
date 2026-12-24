@@ -72,6 +72,13 @@ services:
       # 每用户令牌绑定链接与 OAuth 回调的公开入口根地址（必填；用户浏览器访问平台用，如 https://ai.example.com）
       PLATFORM_PUBLIC_BASE_URL: ${PLATFORM_PUBLIC_BASE_URL:?PLATFORM_PUBLIC_BASE_URL must be set in .env (public base URL, e.g. https://ai.example.com)}
       USER_TOKEN_BIND_CODE_TTL_SECONDS: ${USER_TOKEN_BIND_CODE_TTL_SECONDS:-600}
+      # 数据保留期清理（每日低峰按时间窗口清理过期审计/会话/用量/一次性绑定码）
+      RETENTION_CLEANUP_ENABLED: ${RETENTION_CLEANUP_ENABLED:-true}
+      RETENTION_CLEANUP_CRON: "${RETENTION_CLEANUP_CRON:-0 30 3 * * *}"
+      RETENTION_AUDIT_DAYS: ${RETENTION_AUDIT_DAYS:-180}
+      RETENTION_CHAT_DAYS: ${RETENTION_CHAT_DAYS:-180}
+      RETENTION_USAGE_DAYS: ${RETENTION_USAGE_DAYS:-180}
+      RETENTION_EPHEMERAL_HOURS: ${RETENTION_EPHEMERAL_HOURS:-24}
     depends_on:
       postgres:
         condition: service_healthy
