@@ -32,3 +32,5 @@
 ## 当前本地样例（未入库）
 
 - `iot-pillot.json`：由 `iot-pillot/apps/api/docs/swagger.json`（Swagger 2.0，79 个操作）整理，补充稳定 `operationId`（`方法 + 路径` 驼峰命名，如 `getAdminCandidates`、`postAdminCandidatesIdAdvance`）。仅存在于本地工作区用于演示，上传到服务器 `contracts/` 后才生效；不进 git。
+- `openalex.json`：手工维护的 OpenAlex 开放学术图谱精简契约（OpenAPI 3，4 个只读接口：论文检索、论文详情、学者检索、机构检索）。来源登记：契约地址 `http://gateway/contracts/openalex.json`，调用基地址 `https://api.openalex.org`，身份模式 `shared-service-account`，连接凭证策略 `none`，契约拉取认证 `none`。全部为只读公开查询，未声明权限与人工确认。
+- `open-meteo.json`：手工维护的 Open-Meteo 天气精简契约（OpenAPI 3，1 个只读接口：按经纬度查当前/逐小时/逐日天气预报）。来源登记：契约地址 `http://gateway/contracts/open-meteo.json`，调用基地址 `https://api.open-meteo.com`，身份模式 `shared-service-account`，连接凭证策略 `none`，契约拉取认证 `none`。只读公开查询，未声明权限与人工确认。
